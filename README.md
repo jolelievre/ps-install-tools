@@ -27,7 +27,7 @@ Source `aliases.sh` from your shell profile to get the `ps-*` aliases, or call t
 | `ps-infos [--json] <s>` | Read-only report: URLs, DBs (existence), folder, git branch, PrestaShop version, dump, vhost, hosts entry, HTTP status, PHP versions, BO login. `--json` prints the same data as JSON for scripts and agents |
 | `ps-install <s> [branch \| user:branch \| URL]` | Create or update an instance: clone, checkout, composer install, assets build, `tests/UI/.env`, vhost, `/etc/hosts`, DB install, dump, cache warmup |
 | `ps-install-multi-shop <s> [branch \| user:branch \| URL]` | `ps-install` then multistore data |
-| `ps-install-classic <s> [version]` | Build the Classic Edition `<version>` with `smb_edition_builder` (menu of the available versions when omitted or unknown), uninstall the instance if it exists (in the background while the build runs), move the release to the instance folder and `ps-install` it (see below) |
+| `ps-install-classic [--git] <s> [version]` | Build the Classic Edition `<version>` with `smb_edition_builder` (menu of the available versions when omitted or unknown), uninstall the instance if it exists (in the background while the build runs), move the release (or with `--git` the builder git clone) to the instance folder and `ps-install` it (see below) |
 | `ps-install-data <s>` | Drop and reinstall the DB with fixtures, then dump it |
 | `ps-install-multi-shop-data <s>` | Add multistore data through the BO (Playwright) |
 | `ps-backup <s>` | `mysqldump` the DB to `<folder>/var/dump.sql` |
@@ -69,9 +69,12 @@ ps-install-classic classic                # pick the version in an arrow-key men
 ps-install-classic classic 9.2.x          # _dev/classic-config/fr-FR/config_classic_9.2.x.yml
 ps-install-classic classic-828 8.2.8
 ps-install-classic classic-91 9.1.5-5.0
+ps-install-classic --git classic 9.2.x    # keep the git clone to work on the core
 ```
 
 When `<version>` is omitted or has no config file, an arrow-key menu of the available versions (reverse alphabetical order, newest first) is shown in the terminal; without a terminal the versions are listed and the script aborts. It also fails early when the builder folder or its `vendor` is missing, or when a credential is empty. When an instance already matches the suffix it is uninstalled (`ps-uninstall`, one sudo prompt before the build) in the background while the build runs, since a build cannot be replaced in place; its log is written to `<tmpFolder>/ps-install-classic-<s>-uninstall.log`. The release built in `workdir/tools/build/releases/prestashop` is then moved to the instance folder, `admin` and `install` are renamed `admin-dev` and `install-dev`, and `ps-install <s>` finishes the installation.
+
+With `--git` the builder `workdir` is installed instead of the release: a PrestaShop git clone of the edition branch, so core bugs can be fixed with all the Classic modules in place. The builder adds one `SMB Edition : Added module ...` commit per module: the branch is reset to its upstream head, the module files stay on disk (`modules/*` is ignored upstream, `app/metadata.json` is excluded in `.git/info/exclude`) and `git status` is clean. Its remotes are set like a `ps-install` instance (`upstream` = `upstreamGithub`, `origin` = `originGithub`), `auth.json` (GitHub token) is removed, and `composer install` is run (it reinstalls the `classic` and `hummingbird` theme packages) before the assets built for the release are copied into it, so `ps-install` finds them and does not build them again.
 
 Keys in `config.yml`:
 

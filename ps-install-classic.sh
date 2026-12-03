@@ -1,6 +1,6 @@
 #!/bin/sh
 #
-# Usage: ps-install-classic <suffix> [version]
+# Usage: ps-install-classic [--git] <suffix> [version]
 #
 # Builds the PrestaShop Classic Edition <version> with the smb_edition_builder project
 # (config _dev/classic-config/<editionLocale>/config_classic_<version>.yml), uninstalls the
@@ -15,22 +15,36 @@
 # The builder folder, locale, Addons credentials and GitHub token come from config.yml
 # (editionBuilderFolder, editionLocale, addonsUserAgent, addonsUser, addonsPassword,
 # githubToken, githubEmail, githubName), so no secret is typed on the command line.
+#
+# With --git the builder workdir (PrestaShop git clone with one commit per added module) becomes
+# the instance instead of the stripped release, to work on the core with the Classic modules.
 
 usage() {
     echo "Command usage:"
     echo
-    echo "ps-install-classic <suffix> [version]"
+    echo "ps-install-classic [--git] <suffix> [version]"
     echo
     echo "ps-install-classic classic                 Pick the version in a menu and install it as the 'classic' instance"
     echo "ps-install-classic classic 9.2.x           Build config_classic_9.2.x.yml and install it as the 'classic' instance"
     echo "ps-install-classic classic-828 8.2.8       Build config_classic_8.2.8.yml and install it as the 'classic-828' instance"
     echo "ps-install-classic classic-91 9.1.5-5.0    Build config_classic_9.1.5-5.0.yml and install it as the 'classic-91' instance"
+    echo "ps-install-classic --git classic 9.2.x     Install the builder git clone instead of the release, to fix core bugs"
 }
 
 fail() {
     echo "$1" >&2
     exit 1
 }
+
+keepGit=0
+for arg in "$@"; do
+    shift
+    if test "$arg" = "--git"; then
+        keepGit=1
+    else
+        set -- "$@" "$arg"
+    fi
+done
 
 if test $# -lt 1 || test $# -gt 2; then
     usage >&2
@@ -110,6 +124,11 @@ echo "Edition builder:    $editionBuilderFolder"
 echo "Build config:       $configFile"
 echo "Release folder:     $releaseFolder"
 echo "Git identity:       ${githubEmail:-builder default} / ${githubName:-builder default}"
+if test $keepGit = 1; then
+    echo "Installed folder:   $editionBuilderFolder/workdir (git clone, --git)"
+else
+    echo "Installed folder:   $releaseFolder"
+fi
 echo
 if test $instanceExists = 1; then
     echo "WARNING: an instance already matches the suffix $suffix, it will be uninstalled"
@@ -200,8 +219,46 @@ if ! test -d "$releaseFolder"; then
 fi
 
 ## 4- Move the build to the instance folder
-echo "$stepsIndex / $stepsNb: Moving the release to $targetFolder"
-mv "$releaseFolder" "$targetFolder" || fail "Could not move the release to $targetFolder"
+if test $keepGit = 1; then
+    echo "$stepsIndex / $stepsNb: Moving the git clone $editionBuilderFolder/workdir to $targetFolder"
+    rm -f "$editionBuilderFolder"/workdir/tools/build/releases/prestashop_*.xml
+    # Holds the GitHub token and would be served by Apache
+    rm -f "$editionBuilderFolder/workdir/auth.json"
+    mv "$editionBuilderFolder/workdir" "$targetFolder" || fail "Could not move the git clone to $targetFolder"
+    # Same remotes as a ps-install instance
+    cd "$targetFolder"
+    git remote rename origin upstream
+    git remote set-url upstream "$upstreamGithub"
+    git remote add origin "$originGithub"
+    # Drop the builder commits but keep their files: modules/* is ignored upstream, only
+    # app/metadata.json needs a local exclude
+    upstreamBranch=$(git rev-parse --abbrev-ref @{upstream} 2>/dev/null)
+    if test "$upstreamBranch" != ""; then
+        echo "Resetting $(git branch --show-current) to $upstreamBranch, dropping $(git rev-list --count $upstreamBranch..HEAD) Classic Edition commits (files kept)"
+        git reset --quiet "$upstreamBranch"
+        git checkout -- .gitignore
+        echo "/app/metadata.json" >> .git/info/exclude
+    else
+        echo "No upstream branch found, the Classic Edition commits are kept" >&2
+    fi
+    # Assets are built in a copy of the clone, only the release has them. Copy the files the
+    # clone lacks after composer install, which replaces the classic and hummingbird themes,
+    # so ps-install finds them and does not build them again
+    echo "Run composer install"
+    php -d memory_limit=-1 `which composer` install
+    movedRelease="$targetFolder${releaseFolder#$editionBuilderFolder/workdir}"
+    releaseAdmin="$movedRelease/admin"
+    if test -d "$movedRelease/admin-dev"; then
+        releaseAdmin="$movedRelease/admin-dev"
+    fi
+    echo "Copying the built assets from the release"
+    rsync -a --ignore-existing "$releaseAdmin/themes/" "$targetFolder/admin-dev/themes/"
+    rsync -a --ignore-existing "$movedRelease/themes/" "$targetFolder/themes/"
+    rm -fR "$movedRelease"
+else
+    echo "$stepsIndex / $stepsNb: Moving the release to $targetFolder"
+    mv "$releaseFolder" "$targetFolder" || fail "Could not move the release to $targetFolder"
+fi
 for folder in admin install; do
     if test -d "$targetFolder/$folder" && ! test -d "$targetFolder/$folder-dev"; then
         echo "Renaming $folder to $folder-dev"
