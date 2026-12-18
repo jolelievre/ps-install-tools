@@ -38,12 +38,16 @@ testDatabaseExists=$(check db_exists "$testDatabase")
 
 folderExists=$(check test -d "$targetFolder")
 gitBranch=""
+gitDetachedAt=""
 psVersion=""
 dumpFile=""
 dumpDate=""
 if test $folderExists = 1; then
     if test -d "$targetFolder/.git"; then
         gitBranch=$(git -C "$targetFolder" branch --show-current 2>/dev/null)
+        if test "$gitBranch" = ""; then
+            gitDetachedAt=$(git -C "$targetFolder" describe --tags --exact-match HEAD 2>/dev/null || git -C "$targetFolder" rev-parse --short HEAD 2>/dev/null)
+        fi
     fi
     psVersion=$(get_ps_version "$targetFolder")
     if test "$psVersion" = "-"; then
@@ -104,6 +108,7 @@ if test $json = 1; then
   "test_database": $(json_string "$testDatabase"),
   "test_database_exists": $(json_bool $testDatabaseExists),
   "git_branch": $(json_string "$gitBranch"),
+  "git_detached_at": $(json_string "$gitDetachedAt"),
   "prestashop_version": $(json_string "$psVersion"),
   "dump_file": $(json_string "$dumpFile"),
   "dump_date": $(json_string "$dumpDate"),
@@ -135,6 +140,8 @@ echo "Folder exists:      $(yn $folderExists)"
 if test $folderExists = 1; then
     if test "$gitBranch" != ""; then
         echo "Git branch:         $gitBranch"
+    elif test "$gitDetachedAt" != ""; then
+        echo "Git branch:         - (detached HEAD at $gitDetachedAt)"
     else
         echo "Git branch:         - (no .git folder, probably a built archive)"
     fi

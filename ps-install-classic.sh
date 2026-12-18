@@ -231,15 +231,22 @@ if test $keepGit = 1; then
     git remote set-url upstream "$upstreamGithub"
     git remote add origin "$originGithub"
     # Drop the builder commits but keep their files: modules/* is ignored upstream, only
-    # app/metadata.json needs a local exclude
-    upstreamBranch=$(git rev-parse --abbrev-ref @{upstream} 2>/dev/null)
-    if test "$upstreamBranch" != ""; then
-        echo "Resetting $(git branch --show-current) to $upstreamBranch, dropping $(git rev-list --count $upstreamBranch..HEAD) Classic Edition commits (files kept)"
-        git reset --quiet "$upstreamBranch"
+    # app/metadata.json needs a local exclude. The base is found from the builder commit
+    # message, the label can be a branch, a tag or a commit (detached HEAD, no upstream)
+    baseCommit=$(git log --format='%H %s' | awk '!/^[0-9a-f]+ SMB Edition : / {print $1; exit}')
+    builderCommits=0
+    if test "$baseCommit" != ""; then
+        builderCommits=$(git rev-list --count "$baseCommit"..HEAD)
+    fi
+    if test "$builderCommits" -gt 0; then
+        currentRef=$(git branch --show-current)
+        baseRef=$(git describe --tags --exact-match "$baseCommit" 2>/dev/null || git rev-parse --short "$baseCommit")
+        echo "Resetting ${currentRef:-HEAD} to $baseRef, dropping $builderCommits Classic Edition commits (files kept)"
+        git reset --quiet "$baseCommit"
         git checkout -- .gitignore
         echo "/app/metadata.json" >> .git/info/exclude
     else
-        echo "No upstream branch found, the Classic Edition commits are kept" >&2
+        echo "No Classic Edition commit found, nothing to drop" >&2
     fi
     # Assets are built in a copy of the clone, only the release has them. Copy the files the
     # clone lacks after composer install, which replaces the classic and hummingbird themes,
