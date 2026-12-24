@@ -67,5 +67,5 @@ Behaviour when an agent runs them (no terminal, stdin is `/dev/null`):
 
 - The shop is not in Docker: the served directory is the instance folder (third argument of `pick-run-dir.sh`). FO and BO URLs as above.
 - Switching between the code before and after the PR: `git checkout` in the instance, then `bin/console cache:clear`; no Apache restart needed (opcache revalidates). For a PR that changes the DB: `ps-backup` before, `ps-reset` to go back.
-- To QA without disturbing a working instance, spawn a dedicated one: `ps-install qa-<pr> <PR URL>` (or `<contributor>:<branch>`), then `ps-uninstall qa-<pr>` at the end (with confirmation).
+- Use an existing instance by default. If none is free, ask before spawning a dedicated one: `ps-install qa-<pr> <PR URL>` (or `<contributor>:<branch>`), then `ps-uninstall qa-<pr>` at the end (with confirmation).
 - `gh` is authenticated, node comes from nvm and is on PATH in the agent shell. Run directories go under `~/prestashop-pr-qa/`.
